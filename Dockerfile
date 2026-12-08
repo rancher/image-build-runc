@@ -26,10 +26,20 @@ RUN git fetch --all --tags --prune
 RUN git checkout tags/${TAG} -b ${TAG}
 COPY go-mod-overrides ./go-mod-overrides
 RUN go-mod-replacer -local ./go-mod-overrides
-RUN BUILDTAGS='seccomp selinux apparmor' GOEXPERIMENT='boringcrypto' make static
-RUN go-assert-static.sh runc
-RUN if [ "${TARGETARCH}" = "amd64" ]; then \
-    	go-assert-boring.sh runc; \
+# Remove this version check once all supported runc versions are greater than v1.6.0.
+RUN set -e; \
+    case "${TAG}" in \
+        v1.6.0-*) goexperiment=boringcrypto ;; \
+        *) if [ "$(printf '%s\n' v1.6.0 "${TAG}" | sort -V | head -n 1)" = "v1.6.0" ]; then \
+            goexperiment=; \
+        else \
+            goexperiment=boringcrypto; \
+        fi ;; \
+    esac; \
+    BUILDTAGS='seccomp selinux apparmor' GOEXPERIMENT="${goexperiment}" make static; \
+    go-assert-static.sh runc; \
+    if [ "${TARGETARCH}" = "amd64" ] && [ "${goexperiment}" = "boringcrypto" ]; then \
+        go-assert-boring.sh runc; \
     fi
 RUN install -s runc /usr/local/bin
 RUN runc --version
